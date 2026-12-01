@@ -55,6 +55,9 @@ class JourneySaveIntegrationTest {
             File(directory, "journeys.json").delete()
             File(directory, "journeys.json.bak").delete()
             File(directory, "journeys.json.new").delete()
+            File(directory, "active.json").delete()
+            File(directory, "active.json.bak").delete()
+            File(directory, "active.json.new").delete()
             directory.delete()
         }
     }

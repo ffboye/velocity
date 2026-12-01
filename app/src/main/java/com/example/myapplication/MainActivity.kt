@@ -1,7 +1,6 @@
 package com.example.myapplication
 
 import android.Manifest
-import android.app.Activity
 import android.content.*
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -14,10 +13,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.myapplication.tracking.*
 import com.example.myapplication.ui.VelocityApp
@@ -31,13 +31,6 @@ class MainActivity : ComponentActivity() {
     private val updater
         get() = (application as VelocityApplication).updates
 
-    private val updateInstaller =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            updater.installResult(
-                it.resultCode == Activity.RESULT_OK,
-                it.resultCode == Activity.RESULT_CANCELED,
-            )
-        }
     private val installPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             updater.permissionResult(
@@ -164,10 +157,18 @@ class MainActivity : ComponentActivity() {
             val updateState by updater.state.collectAsState()
             val mapState by maps.state.collectAsState()
             LaunchedEffect(Unit) { updater.startup() }
+            LaunchedEffect(updateState.autoInstall, updateState.phase) { continueUpdate() }
             var page by rememberSaveable { mutableIntStateOf(0) }
-            LaunchedEffect(state.daylight) {
+            val systemDark = isSystemInDarkTheme()
+            val light =
+                when (state.themeMode) {
+                    ThemeMode.LIGHT -> true
+                    ThemeMode.DARK -> false
+                    ThemeMode.SYSTEM -> !systemDark
+                }
+            LaunchedEffect(light) {
                 val bars =
-                    if (state.daylight)
+                    if (light)
                         SystemBarStyle.light(
                             android.graphics.Color.TRANSPARENT,
                             android.graphics.Color.TRANSPARENT,
@@ -182,7 +183,7 @@ class MainActivity : ComponentActivity() {
             }
             MyApplicationTheme(
                 easyReading = state.easyReading,
-                daylight = state.daylight,
+                daylight = light,
                 tapHaptics = state.tapHaptics,
                 tripHaptics = state.tripHaptics,
             ) {
@@ -242,7 +243,7 @@ class MainActivity : ComponentActivity() {
                     onAwake = repository::keepAwake,
                     onGpsTabVisibility = repository::showGpsTab,
                     onEasyReading = repository::easyReading,
-                    onDaylight = repository::daylight,
+                    onThemeMode = repository::themeMode,
                     onTapHaptics = repository::tapHaptics,
                     onTripHaptics = repository::tripHaptics,
                     onDistanceChimes = repository::distanceChimes,
@@ -259,7 +260,12 @@ class MainActivity : ComponentActivity() {
                             updater::cancel,
                         )
                     },
-                    onBackup = { backup.launch("Velocity-journeys-backup.json") },
+                    onBackup = {
+                        // Check before the picker opens, so no empty backup file is created.
+                        if (repository.state.value.recording != Recording.IDLE)
+                            repository.message("Finish your journey before backing up.")
+                        else backup.launch("Velocity-journeys-backup.json")
+                    },
                     onRestore = {
                         restore.launch(
                             arrayOf("application/json", "application/octet-stream", "text/plain")
@@ -278,7 +284,7 @@ class MainActivity : ComponentActivity() {
                         state.recording != Recording.IDLE,
                     onLater = updater::later,
                     onRetry = { updater.check() },
-                    onDownload = updater::download,
+                    onDownload = { updater.download() },
                     onCancel = updater::cancel,
                     onInstall = ::installUpdate,
                     blockingMessage =
@@ -306,8 +312,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        (application as VelocityApplication).sessionInstaller.checkAbandoned()
         refreshPermissions()
         bindGps()
+        continueUpdate()
+    }
+
+    /** Starts a requested install once the download is ready and Velocity is on screen. */
+    private fun continueUpdate() {
+        val update = updater.state.value
+        if (
+            update.autoInstall &&
+                update.phase == UpdatePhase.READY &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        )
+            installUpdate()
     }
 
     override fun onStop() {
@@ -395,7 +414,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun installUpdate() {
         updater.install { file ->
             if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
@@ -405,17 +423,7 @@ class MainActivity : ComponentActivity() {
                         Uri.parse("package:$packageName"),
                     )
                 )
-            } else {
-                val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
-                updateInstaller.launch(
-                    Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        clipData = ClipData.newRawUri("Verified Velocity update", uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                    }
-                )
-            }
+            } else (application as VelocityApplication).sessionInstaller.install(file)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.example.myapplication.updates
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Base64
@@ -31,10 +32,12 @@ data class UpdateState(
     val progress: Float = 0f,
     val dialog: Boolean = false,
     val message: String? = null,
+    /** Set by "Update Now": install as soon as the verified download is ready. */
+    val autoInstall: Boolean = false,
 )
 
 /** Process-scoped state: rotating or backgrounding the Activity does not cancel downloads. */
-class UpdateController(context: Context, journeys: JourneyRepository) {
+class UpdateController(private val context: Context, journeys: JourneyRepository) {
     private val prefs = AndroidUpdatePreferences(context)
     private val config =
         ReleaseConfig(
@@ -101,6 +104,9 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
                             previous?.sha256 == manifest.sha256 &&
                             verified?.isFile == true
                     if (!cached) verified = null
+                    // Automatic checks on Wi-Fi fetch the update quietly, so the prompt can offer
+                    // a one-tap install instead of a download wait.
+                    val prefetch = manifest != null && !cached && !manual && unmetered()
                     mutable.update {
                         it.copy(
                             phase =
@@ -109,12 +115,18 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
                             manifest = manifest,
                             lastCheck = prefs.lastCheck,
                             dialog =
-                                manifest != null && session.prompt(manifest.versionCode, manual),
+                                manifest != null &&
+                                    !prefetch &&
+                                    session.prompt(manifest.versionCode, manual),
                             message =
                                 if (manifest == null && manual)
                                     "You're running the latest published version."
                                 else null,
                         )
+                    }
+                    if (prefetch) {
+                        operation = null
+                        download(install = false, quiet = true)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -145,13 +157,26 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
         mutable.update { it.copy(dialog = true) }
     }
 
-    fun download() {
+    /**
+     * Downloads and verifies the update. "Update Now" installs straight afterwards ([install]); a
+     * [quiet] background prefetch only shows the prompt once the update is ready.
+     */
+    fun download(install: Boolean = true, quiet: Boolean = false) {
         if (operation?.isActive == true) return
         val manifest = mutable.value.manifest ?: return
+        if (verified?.isFile == true) {
+            mutable.update { it.copy(phase = UpdatePhase.READY, autoInstall = install) }
+            return
+        }
         operation =
             scope.launch {
                 mutable.update {
-                    it.copy(phase = UpdatePhase.DOWNLOADING, progress = 0f, message = null)
+                    it.copy(
+                        phase = UpdatePhase.DOWNLOADING,
+                        progress = 0f,
+                        message = null,
+                        autoInstall = install,
+                    )
                 }
                 try {
                     verified =
@@ -161,19 +186,42 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
                     mutable.update {
                         it.copy(
                             phase = UpdatePhase.READY,
-                            message = "Download complete. The update has been verified.",
+                            message = if (install) "Installing the verified update…" else null,
+                            dialog =
+                                if (quiet) session.prompt(manifest.versionCode, false)
+                                else it.dialog,
                         )
                     }
                 } catch (e: CancellationException) {
                     mutable.update {
-                        it.copy(phase = UpdatePhase.AVAILABLE, message = "Download cancelled.")
+                        it.copy(
+                            phase = UpdatePhase.AVAILABLE,
+                            autoInstall = false,
+                            message = if (quiet) null else "Download cancelled.",
+                        )
                     }
                     throw e
                 } catch (e: Exception) {
-                    failure(e)
+                    mutable.update { it.copy(autoInstall = false) }
+                    if (quiet)
+                        mutable.update {
+                            it.copy(
+                                phase = UpdatePhase.AVAILABLE,
+                                dialog = session.prompt(manifest.versionCode, false),
+                            )
+                        }
+                    else failure(e)
                 }
             }
     }
+
+    private fun unmetered(): Boolean =
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ==
+                false
+        } catch (_: RuntimeException) {
+            false
+        }
 
     fun cancel() {
         operation?.cancel()
@@ -185,11 +233,18 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
         val file = verified ?: return
         operation =
             scope.launch {
-                mutable.update { it.copy(phase = UpdatePhase.VERIFYING, message = null) }
+                mutable.update {
+                    it.copy(phase = UpdatePhase.VERIFYING, message = null, autoInstall = false)
+                }
                 try {
                     val opened =
                         installer.handoff(file, manifest) { apk ->
-                            mutable.update { it.copy(phase = UpdatePhase.INSTALLING) }
+                            mutable.update {
+                                it.copy(
+                                    phase = UpdatePhase.INSTALLING,
+                                    message = "Installing… Velocity will close briefly to update.",
+                                )
+                            }
                             launch(apk)
                         }
                     if (!opened)
@@ -214,8 +269,10 @@ class UpdateController(context: Context, journeys: JourneyRepository) {
             it.copy(
                 phase = UpdatePhase.READY,
                 message =
-                    if (granted) "Permission granted. Tap Install update to continue."
+                    if (granted) "Permission granted. Installing the update…"
                     else "Installation permission was not granted. You can try again later.",
+                // Continue straight into installation once Android allows it.
+                autoInstall = granted,
             )
         }
     }

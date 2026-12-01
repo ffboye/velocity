@@ -172,6 +172,31 @@ class JourneyEngineTest {
     }
 
     @Test
+    fun impreciseReceiverSpeedIsShownButDoesNotSetMaximum() {
+        val engine = JourneyEngine()
+        engine.start("trip", 0, 1000)
+        engine.accept(fix(1000, speed = 5.0), 1000)
+        engine.accept(GpsFix(0.0, 0.00005, 3f, 2000, 1700000002000, 40.0, speedAccuracy = 8f), 2000)
+        assertTrue(engine.speed > 20.0)
+        assertEquals(5.0, engine.maxSpeed, 0.01)
+    }
+
+    @Test
+    fun fusedFixesAreIgnoredWhileRawGpsIsActive() {
+        val engine = JourneyEngine()
+        engine.start("trip", 0, 1000)
+        engine.accept(fix(1000), 1000)
+        val fused =
+            GpsFix(0.0, 0.0001, 3f, 1500, 1700000001500, 10.0, source = LocationSource.FUSED)
+        assertFalse(engine.accept(fused, 1500))
+        assertEquals(LocationSource.GPS, engine.fix!!.source)
+        // Once raw GPS goes quiet, fused location takes over.
+        val later = fused.copy(elapsedMillis = 5000, wallMillis = 1700000005000)
+        assertTrue(engine.accept(later, 5000))
+        assertEquals(LocationSource.FUSED, engine.fix!!.source)
+    }
+
+    @Test
     fun startingNextTripClearsPreviousStats() {
         val engine = JourneyEngine()
         engine.start("one", 0, 1000)

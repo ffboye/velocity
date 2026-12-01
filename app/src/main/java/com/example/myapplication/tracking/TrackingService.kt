@@ -349,14 +349,11 @@ class TrackingService : Service(), LocationListener {
                 !location.hasAccuracy()
         )
             return
-        val speed =
-            if (
-                location.hasSpeed() &&
-                    (Build.VERSION.SDK_INT < 26 ||
-                        !location.hasSpeedAccuracy() ||
-                        location.speedAccuracyMetersPerSecond <= 3f)
-            )
-                location.speed.toDouble()
+        // A reported Doppler speed, even imprecise, beats speed derived from position changes.
+        val speed = if (location.hasSpeed()) location.speed.toDouble() else null
+        val speedAccuracy =
+            if (Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy())
+                location.speedAccuracyMetersPerSecond
             else null
         repository.accept(
             GpsFix(
@@ -369,6 +366,7 @@ class TrackingService : Service(), LocationListener {
                 if (location.hasAltitude()) location.altitude else null,
                 if (location.hasBearing()) location.bearing else null,
                 source,
+                speedAccuracy,
             )
         )
     }

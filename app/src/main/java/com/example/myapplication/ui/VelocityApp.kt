@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.DialogProperties
@@ -83,7 +84,7 @@ fun VelocityApp(
     mapController: OfflineMaps? = null,
     onGpsTabVisibility: (Boolean) -> Unit = {},
     onEasyReading: (Boolean) -> Unit = {},
-    onDaylight: (Boolean) -> Unit = {},
+    onThemeMode: (ThemeMode) -> Unit = {},
     onTapHaptics: (Boolean) -> Unit = {},
     onTripHaptics: (Boolean) -> Unit = {},
     onDistanceChimes: (Boolean) -> Unit = {},
@@ -285,7 +286,7 @@ fun VelocityApp(
                             mapState,
                             mapController,
                             onEasyReading,
-                            onDaylight,
+                            onThemeMode,
                             onTapHaptics,
                             onTripHaptics,
                             onDistanceChimes,
@@ -482,35 +483,29 @@ private fun JourneysScreen(state: DriveState, modifier: Modifier, select: (Journ
                         Text(
                             journey.displayName,
                             fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            if (journey.interrupted) "Recovered recording"
-                            else "${date(journey.startedAt)} · ${time(journey.startedAt)}",
-                            color = Muted,
-                            fontSize = 14.sp,
-                        )
+                        // Unnamed journeys already show their date as the title.
+                        val subtitle =
+                            when {
+                                journey.interrupted -> "Recovered recording"
+                                journey.name.isNotBlank() ->
+                                    "${date(journey.startedAt)} · ${time(journey.startedAt)}"
+                                else -> null
+                            }
+                        subtitle?.let { Text(it, color = Muted, fontSize = 14.sp) }
                     }
                     Text("View →", color = Pink, fontSize = 14.sp, maxLines = 1, softWrap = false)
                 }
                 JourneyTagPills(journey.tags)
                 RouteTrace(journey.points, Modifier.fillMaxWidth().height(116.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(AppSpace.Related),
-                ) {
-                    Text(
-                        "${decimal(journey.distanceMeters / state.unit.distanceDivisor)} ${state.unit.distanceLabel}",
-                        color = Pink,
-                    )
-                    Text(duration(journey.durationMillis), color = Muted)
-                    Text(
-                        "${decimal(journey.averageSpeed * state.unit.multiplier, 0)} ${state.unit.label} avg",
-                        color = Muted,
-                        fontSize = 14.sp,
-                    )
-                }
+                JourneyCardStats(
+                    "${decimal(journey.distanceMeters / state.unit.distanceDivisor)} ${state.unit.distanceLabel}",
+                    duration(journey.durationMillis),
+                    "${decimal(journey.averageSpeed * state.unit.multiplier, 0)} ${state.unit.label} avg",
+                )
             }
         }
     }
@@ -531,7 +526,7 @@ private fun SettingsScreen(
     maps: MapState,
     mapController: OfflineMaps?,
     onEasyReading: (Boolean) -> Unit,
-    onDaylight: (Boolean) -> Unit,
+    onThemeMode: (ThemeMode) -> Unit,
     onTapHaptics: (Boolean) -> Unit,
     onTripHaptics: (Boolean) -> Unit,
     onDistanceChimes: (Boolean) -> Unit,
@@ -634,12 +629,7 @@ private fun SettingsScreen(
                 onEasyReading,
             )
             HorizontalDivider(color = Border)
-            PreferenceRow(
-                "High-contrast daylight mode",
-                "Bright surfaces and stronger contrast",
-                state.daylight,
-                onDaylight,
-            )
+            ThemeChoice(state.themeMode, onThemeMode)
         }
         SettingsSection("Diagnostics") {
             PreferenceRow(
@@ -959,6 +949,36 @@ internal fun RouteTrace(points: List<RoutePoint>, modifier: Modifier) {
         )
         drawCircle(startColor, 5.dp.toPx(), project(positions.first()))
         drawCircle(finishColor, 4.dp.toPx(), project(positions.last()))
+    }
+}
+
+/** Three equal columns (start, centre, end) with one size and baseline; stacks for large text. */
+@Composable
+private fun JourneyCardStats(distance: String, time: String, average: String) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (stacked) 1 else 3,
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.Related),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.Related),
+    ) {
+        listOf(distance, time, average).forEachIndexed { index, text ->
+            Text(
+                text,
+                Modifier.weight(1f),
+                color = if (index == 0) Pink else Muted,
+                fontSize = 15.sp,
+                fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                textAlign =
+                    when {
+                        stacked || index == 0 -> TextAlign.Start
+                        index == 1 -> TextAlign.Center
+                        else -> TextAlign.End
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

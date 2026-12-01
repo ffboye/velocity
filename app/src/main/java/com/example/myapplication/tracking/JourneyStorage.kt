@@ -143,35 +143,66 @@ object JourneyCodec {
             .replace("'", "&apos;")
 }
 
+/**
+ * Saved history lives in journeys.json; the in-progress trip checkpoint lives in active.json, so
+ * the ten-second checkpoint does not rewrite the whole history. Older files that keep the
+ * checkpoint inside journeys.json are still read.
+ */
 class JourneyStorage(private val directory: File) {
     private val file = AtomicFile(File(directory, "journeys.json"))
+    private val checkpoint = AtomicFile(File(directory, "active.json"))
+    // Only touched by the single serialized save worker.
+    private var writtenHistory: List<Journey>? = null
 
-    fun load(): StoredJourneys =
+    fun load(): StoredJourneys {
+        val history = read(file, "journeys.json") ?: StoredJourneys(emptyList(), null)
+        val active = read(checkpoint, "active.json")?.active ?: history.active
+        writtenHistory = null
+        // A finished trip is written to history before its checkpoint is removed. If the app
+        // stopped in between, the saved (named, tagged) journey wins over the stale checkpoint.
+        return StoredJourneys(
+            history.journeys,
+            active?.takeIf { draft -> history.journeys.none { it.id == draft.id } },
+        )
+    }
+
+    private fun read(target: AtomicFile, name: String): StoredJourneys? =
         try {
-            file.openRead().bufferedReader().use { JourneyCodec.decodeAll(it.readText()) }
+            target.openRead().bufferedReader().use { JourneyCodec.decodeAll(it.readText()) }
         } catch (missing: java.io.FileNotFoundException) {
             // An unreadable existing file (or invalid parent) is not an empty history.
             if (
-                file.baseFile.exists() ||
-                    File(directory, "journeys.json.bak").exists() ||
+                target.baseFile.exists() ||
+                    File(directory, "$name.bak").exists() ||
                     (directory.exists() &&
                         (!directory.isDirectory || !directory.canRead() || !directory.canExecute()))
             ) {
                 throw missing
             }
-            StoredJourneys(emptyList(), null)
+            null
         }
 
     fun save(journeys: List<Journey>, active: Journey?) {
         journeys.forEach(JourneyValidation::validate)
         active?.let(JourneyValidation::validate)
-        val bytes = JourneyCodec.encodeAll(journeys, active).toByteArray(Charsets.UTF_8)
-        val output = file.startWrite()
+        // History lists are immutable and replaced on every change, so identity means unchanged.
+        if (journeys !== writtenHistory || !file.baseFile.exists()) {
+            write(file, JourneyCodec.encodeAll(journeys, null))
+            writtenHistory = journeys
+        }
+        if (active != null) write(checkpoint, JourneyCodec.encodeAll(emptyList(), active))
+        else if (checkpoint.baseFile.exists() || File(directory, "active.json.bak").exists())
+            checkpoint.delete()
+    }
+
+    private fun write(target: AtomicFile, text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val output = target.startWrite()
         try {
             output.write(bytes)
-            file.finishWrite(output)
+            target.finishWrite(output)
         } catch (error: Exception) {
-            file.failWrite(output)
+            target.failWrite(output)
             throw error
         }
     }

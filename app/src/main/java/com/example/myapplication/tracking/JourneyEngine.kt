@@ -18,6 +18,13 @@ enum class SpeedUnit(
     MPH("mph", 2.2369362921, 1609.344, "mi"),
 }
 
+/** App colour theme. SYSTEM follows Android's dark/light setting. */
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 data class GpsFix(
     val latitude: Double,
     val longitude: Double,
@@ -28,6 +35,8 @@ data class GpsFix(
     val altitude: Double? = null,
     val bearing: Float? = null,
     val source: LocationSource = LocationSource.GPS,
+    /** Reported 1-sigma speed accuracy in m/s, when the receiver provides one. */
+    val speedAccuracy: Float? = null,
 )
 
 data class RoutePoint(
@@ -73,7 +82,7 @@ data class DriveState(
     val trackingEnabled: Boolean = true,
     val showGpsTab: Boolean = true,
     val easyReading: Boolean = false,
-    val daylight: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val tapHaptics: Boolean = true,
     val tripHaptics: Boolean = true,
     val distanceChimes: Boolean = false,
@@ -119,6 +128,7 @@ class JourneyEngine {
     private var startedAt = 0L
     private var lastTick = 0L
     private var anchor: GpsFix? = null
+    private var lastGpsMillis: Long? = null
     private var segment = 0
     private val route = mutableListOf<RoutePoint>()
     private var routeSnapshot: List<RoutePoint> = emptyList()
@@ -168,6 +178,7 @@ class JourneyEngine {
 
     fun resetSignal() {
         fix = null
+        lastGpsMillis = null
         speed = 0.0
         anchor = null
         segment++
@@ -206,6 +217,13 @@ class JourneyEngine {
                 now - value.elapsedMillis !in 0..5000
         )
             return false
+        // Raw GPS and fused positions differ slightly; mixing them adds false jumps and distance.
+        // Use fused fixes only while raw GPS has not delivered a fix recently.
+        if (
+            value.source == LocationSource.FUSED &&
+                lastGpsMillis?.let { value.elapsedMillis - it in 0..GPS_PREFERENCE_MILLIS } == true
+        )
+            return false
         val previous = fix
         if (previous != null && value.elapsedMillis <= previous.elapsedMillis) return false
         val gap = previous?.let { (value.elapsedMillis - it.elapsedMillis) / 1000.0 }
@@ -225,9 +243,12 @@ class JourneyEngine {
             if (measured < 0.7) 0.0
             else if (previous == null || gap!! > 5) measured else speed * 0.3 + measured * 0.7
         fix = value
+        if (value.source == LocationSource.GPS) lastGpsMillis = value.elapsedMillis
         if (recording != Recording.RECORDING) return true
         tick(now)
-        maxSpeed = max(maxSpeed, measured)
+        // Imprecise receiver speeds are still shown, but must not set a misleading maximum.
+        if (value.speedAccuracy?.let { it <= MAX_SPEED_ACCURACY } != false)
+            maxSpeed = max(maxSpeed, measured)
         if (anchor != null && gap != null && gap > 15) {
             anchor = null
             segment++
@@ -277,6 +298,9 @@ class JourneyEngine {
     }
 
     companion object {
+        const val GPS_PREFERENCE_MILLIS = 3000L
+        const val MAX_SPEED_ACCURACY = 3f
+
         fun distance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
             val dLat = Math.toRadians(lat2 - lat1)
             val dLon = Math.toRadians(lon2 - lon1)

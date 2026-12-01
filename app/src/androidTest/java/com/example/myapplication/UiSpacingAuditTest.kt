@@ -199,7 +199,7 @@ class UiSpacingAuditTest {
                 key(scene, large) {
                     MyApplicationTheme(
                         easyReading = large,
-                        daylight = data.daylight,
+                        daylight = data.themeMode == ThemeMode.LIGHT,
                         tapHaptics = false,
                         tripHaptics = false,
                     ) {
@@ -254,7 +254,12 @@ class UiSpacingAuditTest {
             ) {
                 compose.runOnIdle {
                     large = profile == "large"
-                    data = state.copy(easyReading = large, daylight = profile == "daylight")
+                    data =
+                        state.copy(
+                            easyReading = large,
+                            themeMode =
+                                if (profile == "daylight") ThemeMode.LIGHT else ThemeMode.DARK,
+                        )
                     page = target
                     update = popup
                     scene++

@@ -24,6 +24,9 @@ class JourneyStorageIntegrationTest {
             File(directory, "journeys.json").delete()
             File(directory, "journeys.json.bak").delete()
             File(directory, "journeys.json.new").delete()
+            File(directory, "active.json").delete()
+            File(directory, "active.json.bak").delete()
+            File(directory, "active.json.new").delete()
             directory.delete()
         }
     }
@@ -70,6 +73,34 @@ class JourneyStorageIntegrationTest {
         assertEquals(before, File(directory, "journeys.json").readText())
         assertEquals(listOf(trip), storage.load().journeys)
     }
+
+    @Test
+    fun checkpointIsSeparateAndSavedHistoryWinsOverStaleCheckpoint() =
+        isolated { directory, storage ->
+            val draft = trip.copy(id = "draft")
+            storage.save(listOf(trip), draft)
+            val history = File(directory, "journeys.json")
+            val checkpoint = File(directory, "active.json")
+            assertFalse(history.readText().contains("\"active\""))
+            assertEquals(draft, storage.load().active)
+            // A checkpoint-only save leaves the unchanged history file alone.
+            val saved = listOf(trip)
+            storage.save(saved, draft)
+            val modified = history.lastModified()
+            Thread.sleep(1100)
+            storage.save(saved, draft.copy(durationMillis = 6000))
+            assertEquals(modified, history.lastModified())
+            // Finished trip written to history, but the app stopped before the checkpoint was
+            // removed: the saved copy is kept and the checkpoint is not recovered again.
+            val finished = draft.copy(name = "Named")
+            history.writeText(JourneyCodec.encodeAll(listOf(finished, trip), null))
+            assertNull(storage.load().active)
+            storage.save(listOf(finished, trip), null)
+            assertFalse(checkpoint.exists())
+            // Older files kept the checkpoint inside journeys.json.
+            history.writeText(JourneyCodec.encodeAll(listOf(trip), draft))
+            assertEquals(draft, storage.load().active)
+        }
 
     @Test
     fun missingFileIsEmptyButUnreadableExistingPathIsAnError() = isolated { directory, storage ->

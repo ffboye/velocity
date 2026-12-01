@@ -23,7 +23,18 @@ async function until(description, read, accept, seconds = 35) {
   throw Error(`Timed out: ${description}`, { cause: lastError });
 }
 const launch = () => call('shell', 'am', 'start', '-W', '-n', `${pkg}/.MainActivity`);
-const saved = () => JSON.parse(call('shell', 'run-as', pkg, 'cat', 'files/journeys.json'));
+const files = () => call('shell', 'run-as', pkg, 'ls', 'files').split(/\s+/);
+// History is in journeys.json; the in-progress checkpoint is in active.json (older builds kept it
+// inside journeys.json). Mirror the app's load rule: a checkpoint already in history is stale.
+const saved = () => {
+  const history = JSON.parse(call('shell', 'run-as', pkg, 'cat', 'files/journeys.json'));
+  const checkpoint = files().includes('active.json')
+    ? JSON.parse(call('shell', 'run-as', pkg, 'cat', 'files/active.json')).active
+    : history.active;
+  const { active: _legacy, ...rest } = history;
+  const active = checkpoint && !rest.journeys.some(trip => trip.id === checkpoint.id) ? checkpoint : undefined;
+  return active ? { ...rest, active } : rest;
+};
 const xml = () => {
   call('shell', 'uiautomator', 'dump', '/sdcard/velocity-recovery.xml');
   const value = call('shell', 'cat', '/sdcard/velocity-recovery.xml');
@@ -58,7 +69,7 @@ try {
   const home = await screen('Start journey');
   // A clean install may not have a file until the first save.
   let existing = [];
-  if (call('shell', 'run-as', pkg, 'ls', 'files').split(/\s+/).includes('journeys.json')) {
+  if (files().includes('journeys.json')) {
     const before = saved();
     assert.ok(!before.active, 'Previous active checkpoint has not finished recovering');
     existing = before.journeys;

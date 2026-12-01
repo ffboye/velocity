@@ -40,7 +40,7 @@ class RedesignPersistenceTest {
         try {
             compose.runOnIdle {
                 repo.easyReading(false)
-                repo.daylight(false)
+                repo.themeMode(ThemeMode.DARK)
                 repo.tapHaptics(false)
                 repo.tripHaptics(false)
                 repo.distanceChimes(false)
@@ -48,15 +48,12 @@ class RedesignPersistenceTest {
                 repo.message(null)
             }
             compose.onNodeWithText("Settings", useUnmergedTree = true).performClick()
-            compose
-                .onNodeWithContentDescription("High-contrast daylight mode")
-                .performScrollTo()
-                .performClick()
-            compose.waitUntil(10000) { repo.state.value.daylight }
+            compose.onNodeWithContentDescription("Light theme").performScrollTo().performClick()
+            compose.waitUntil(10000) { repo.state.value.themeMode == ThemeMode.LIGHT }
             compose.waitForIdle()
             val pixels = compose.onRoot().captureToImage().toPixelMap()
             assertTrue(
-                "Daylight must change the actual page background",
+                "Light theme must change the actual page background",
                 pixels[2, pixels.height / 2].luminance() > 0.8f,
             )
             compose
@@ -71,10 +68,7 @@ class RedesignPersistenceTest {
                     repo.state.value.distanceChimes
             }
             compose.activityRule.scenario.recreate()
-            compose
-                .onNodeWithContentDescription("High-contrast daylight mode")
-                .performScrollTo()
-                .assertIsOn()
+            compose.onNodeWithContentDescription("Light theme").performScrollTo().assertIsSelected()
             compose.onNodeWithContentDescription("Distance chimes").performScrollTo().assertIsOn()
             compose.onNodeWithText("Journeys", useUnmergedTree = true).performClick()
             compose.onNodeWithTag("journeys-content").performScrollToNode(hasText(journey.name))
@@ -101,7 +95,7 @@ class RedesignPersistenceTest {
             compose.runOnIdle {
                 repo.delete(journey.id)
                 repo.easyReading(before.easyReading)
-                repo.daylight(before.daylight)
+                repo.themeMode(before.themeMode)
                 repo.tapHaptics(before.tapHaptics)
                 repo.tripHaptics(before.tripHaptics)
                 repo.distanceChimes(before.distanceChimes)

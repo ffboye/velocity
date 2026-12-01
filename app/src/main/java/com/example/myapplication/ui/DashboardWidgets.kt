@@ -208,57 +208,120 @@ private fun GlancePill(label: String, value: String, modifier: Modifier) {
 
 @Composable
 internal fun JourneySummary(state: DriveState, summary: JourneyTotals) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatsRow {
-            SummaryCell("JOURNEYS", state.journeys.size.toString(), "", Modifier.weight(1f))
-            SummaryCell(
-                "TOTAL DISTANCE",
+    val unit = state.unit
+    fun distance(meters: Double) =
+        String.format(Locale.getDefault(), "%.2f", meters / unit.distanceDivisor)
+    val seconds = summary.recordedMillis / 1000
+    val tiles =
+        listOf(
+            Tile("Journeys", state.journeys.size.toString(), ""),
+            Tile(
+                "Total distance",
+                distance(state.journeys.sumOf { it.distanceMeters }),
+                unit.distanceLabel,
+            ),
+            Tile(
+                "Average speed",
+                (summary.averageSpeed * unit.multiplier).roundToInt().toString(),
+                unit.label,
+            ),
+            Tile(
+                "Top speed",
+                (summary.maxSpeed * unit.multiplier).roundToInt().toString(),
+                unit.label,
+            ),
+            Tile("Last 7 days", distance(summary.recentDistance), unit.distanceLabel, true),
+            Tile(
+                "Recorded time",
                 String.format(
                     Locale.getDefault(),
-                    "%.2f",
-                    state.journeys.sumOf { it.distanceMeters } / state.unit.distanceDivisor,
+                    "%d:%02d:%02d",
+                    seconds / 3600,
+                    seconds / 60 % 60,
+                    seconds % 60,
                 ),
-                state.unit.distanceLabel,
-                Modifier.weight(1f),
-            )
-        }
-        StatsRow {
-            SummaryCell(
-                "AVERAGE SPEED",
-                (summary.averageSpeed * state.unit.multiplier).roundToInt().toString(),
-                state.unit.label,
-                Modifier.weight(1f),
-            )
-            SummaryCell(
-                "TOP SPEED",
-                (summary.maxSpeed * state.unit.multiplier).roundToInt().toString(),
-                state.unit.label,
-                Modifier.weight(1f),
-            )
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "Last 7 days · ${String.format(Locale.getDefault(), "%.2f", summary.recentDistance / state.unit.distanceDivisor)} ${state.unit.distanceLabel}",
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            val seconds = summary.recordedMillis / 1000
-            Text(
-                "Recorded time · ${String.format(Locale.getDefault(), "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)}",
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-            )
+                "",
+                true,
+            ),
+        )
+    // One grid, one tile style: labels and values share a left edge, and the tiles in each row
+    // always match heights. Large text falls back to a single column.
+    val columns = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tiles.chunked(columns).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { SummaryTile(it, Modifier.weight(1f).fillMaxHeight()) }
+            }
         }
     }
 }
 
+private class Tile(
+    val label: String,
+    val value: String,
+    val unit: String,
+    val compact: Boolean = false,
+)
+
 @Composable
-private fun SummaryCell(label: String, value: String, unit: String, modifier: Modifier) {
-    GlassCard(modifier) { Stat(label, value, unit, reserveUnitSpace = true) }
+private fun SummaryTile(tile: Tile, modifier: Modifier) {
+    val label = tile.label
+    val value = tile.value
+    val unit = tile.unit
+    val compact = tile.compact
+    val daylight = LocalDaylight.current
+    Surface(
+        modifier.semantics(mergeDescendants = true) {},
+        shape = RoundedCornerShape(20.dp),
+        color = if (compact) MaterialTheme.colorScheme.surfaceContainerHigh else Panel,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border =
+            if (compact) null
+            else
+                BorderStroke(
+                    if (daylight) 1.5.dp else 1.dp,
+                    if (daylight) MaterialTheme.colorScheme.outline else Border.copy(alpha = 0.55f),
+                ),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = if (compact) 14.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+        ) {
+            Text(
+                label.uppercase(Locale.getDefault()),
+                color = Muted,
+                style = MaterialTheme.typography.labelMedium,
+                letterSpacing = 1.sp,
+                maxLines = 2,
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    value,
+                    Modifier.alignByBaseline(),
+                    fontSize = if (compact) 20.sp else 30.sp,
+                    lineHeight = if (compact) 24.sp else 34.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TabularNumbers,
+                    maxLines = 1,
+                )
+                if (unit.isNotBlank())
+                    Text(
+                        unit,
+                        Modifier.alignByBaseline().padding(start = 5.dp),
+                        color = Muted,
+                        fontSize = if (compact) 13.sp else 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+            }
+        }
+    }
 }
+
+private val TabularNumbers = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
 internal fun JourneyTagPills(tags: List<String>) {

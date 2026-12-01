@@ -35,7 +35,13 @@ class JourneyRepository(context: Context) {
                 trackingEnabled = settings.getBoolean("tracking_enabled", true),
                 showGpsTab = settings.getBoolean("show_gps_tab", true),
                 easyReading = settings.getBoolean("easy_reading", false),
-                daylight = settings.getBoolean("daylight", false),
+                themeMode =
+                    ThemeMode.entries.firstOrNull {
+                        it.name == settings.getString("theme_mode", null)
+                    }
+                        // Earlier versions only had an opt-in light ("daylight") mode.
+                        ?: if (settings.getBoolean("daylight", false)) ThemeMode.LIGHT
+                        else ThemeMode.SYSTEM,
                 tapHaptics = settings.getBoolean("tap_haptics", true),
                 tripHaptics = settings.getBoolean("trip_haptics", true),
                 distanceChimes = settings.getBoolean("distance_chimes", false),
@@ -355,9 +361,9 @@ class JourneyRepository(context: Context) {
         mutable.update { it.copy(speedLimit = value) }
     }
 
-    fun daylight(enabled: Boolean) {
-        settings.edit { putBoolean("daylight", enabled) }
-        mutable.update { it.copy(daylight = enabled) }
+    fun themeMode(mode: ThemeMode) {
+        settings.edit { putString("theme_mode", mode.name) }
+        mutable.update { it.copy(themeMode = mode) }
     }
 
     fun tapHaptics(enabled: Boolean) {

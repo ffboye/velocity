@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal object AppSpace {
@@ -29,7 +30,11 @@ internal fun ActionRow(
 }
 
 @Composable
-internal fun StatsRow(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
+internal fun StatsRow(
+    modifier: Modifier = Modifier,
+    spacing: Dp = 16.dp,
+    content: @Composable FlowRowScope.() -> Unit,
+) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = if (maxWidth < 220.dp || LocalDensity.current.fontScale > 1.3f) 1 else 2
         CompositionLocalProvider(
@@ -38,8 +43,8 @@ internal fun StatsRow(modifier: Modifier = Modifier, content: @Composable FlowRo
             FlowRow(
                 Modifier.fillMaxWidth(),
                 maxItemsInEachRow = columns,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalArrangement = Arrangement.spacedBy(spacing),
                 content = content,
             )
         }
