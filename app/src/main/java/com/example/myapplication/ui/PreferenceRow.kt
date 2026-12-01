@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.example.myapplication.tracking.ThemeMode
@@ -81,9 +82,12 @@ internal fun ThemeChoice(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
                 ThemeMode.DARK to "Dark",
             )
         // Separate options with a gap: no shared borders, so nothing overlaps at any text size.
-        Row(
+        // Large text stacks the options so no label is squeezed.
+        FlowRow(
             Modifier.fillMaxWidth().selectableGroup(),
+            maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 3,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { (mode, label) ->
                 val active = selected == mode

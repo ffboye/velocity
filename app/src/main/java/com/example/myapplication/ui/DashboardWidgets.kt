@@ -16,7 +16,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
 import com.example.myapplication.tracking.*
 import com.example.myapplication.ui.theme.LocalDaylight
@@ -297,26 +300,29 @@ private fun SummaryTile(tile: Tile, modifier: Modifier) {
                 letterSpacing = 1.sp,
                 maxLines = 2,
             )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    value,
-                    Modifier.alignByBaseline(),
-                    fontSize = if (compact) 20.sp else 30.sp,
-                    lineHeight = if (compact) 24.sp else 34.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = TabularNumbers,
-                    maxLines = 1,
-                )
-                if (unit.isNotBlank())
-                    Text(
-                        unit,
-                        Modifier.alignByBaseline().padding(start = 5.dp),
-                        color = Muted,
-                        fontSize = if (compact) 13.sp else 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
-            }
+            // Value and unit are one text, so on narrow screens the unit wraps instead of
+            // being squeezed and clipped.
+            val muted = Muted
+            Text(
+                buildAnnotatedString {
+                    append(value)
+                    if (unit.isNotBlank())
+                        withStyle(
+                            SpanStyle(
+                                color = muted,
+                                fontSize = if (compact) 13.sp else 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        ) {
+                            append(" ")
+                            append(unit)
+                        }
+                },
+                fontSize = if (compact) 20.sp else 30.sp,
+                lineHeight = if (compact) 24.sp else 34.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TabularNumbers,
+            )
         }
     }
 }
